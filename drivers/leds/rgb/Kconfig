@@ -111,6 +111,14 @@ config LEDS_S2M_RGB
 	  channel. The S2MU005 is usually found in mobile phones as status
 	  indicators.
 
+config LEDS_S2MU004_RGB
+	tristate "Samsung S2MU004 PMIC RGB LED support"
+	depends on LEDS_CLASS
+	depends on MFD_SEC_CORE
+	help
+	  Support for the RGB notification LED on the Samsung S2MU004
+	  IF PMIC.
+
 config LEDS_MT6370_RGB
 	tristate "LED Support for MediaTek MT6370 PMIC"
 	depends on MFD_MT6370

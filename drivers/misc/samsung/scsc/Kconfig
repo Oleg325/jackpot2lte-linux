@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-2.0
+config SCSC_CORE
+	tristate "Samsung SCSC Maxwell WLBT core"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	select FW_LOADER
+	help
+	  Core of the Samsung SCSC (Maxwell) Wi-Fi/Bluetooth subsystem of
+	  Exynos 7885/7904: firmware loading and management of the WLBT
+	  processor. Ported from the Samsung downstream kernel.
+
+config SCSC_PLATFORM
+	tristate "Samsung SCSC platform interface (Exynos 7885)"
+	depends on SCSC_CORE && MFD_SYSCON
+	help
+	  Power, reset, shared memory and mailbox of the WLBT block on
+	  Exynos 7885/7904.
+
+config SCSC_CORE_FW_LOCATION
+	string "SCSC firmware directory"
+	depends on SCSC_CORE
+	default "/vendor/etc/wifi"
+
+config SCSC_CORE_TOOL_LOCATION
+	string "SCSC tool directory"
+	depends on SCSC_CORE
+	default "/usr/bin"
+
+config SCSC_WLBT_CONFIG_PLATFORM
+	string "SCSC platform configuration subdirectory"
+	depends on SCSC_CORE
+	default "lassen_univ"
+
+config SCSC_CM_MX_CLIENT_TEST
+	tristate "SCSC test client"
+	depends on SCSC_CORE
+	help
+	  Starts the WLBT firmware with the NULL service on demand:
+	  echo 1 > /dev/mx_client_test_0 (0 stops it). For bring-up only.

@@ -13,6 +13,7 @@
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/find.h>
+#include <linux/firmware.h>
 #include <linux/firmware/samsung/exynos-acpm-protocol.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -28,6 +29,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/types.h>
+#include <linux/unaligned.h>
 
 #include "exynos-acpm.h"
 #include "exynos-acpm-dvfs.h"
@@ -40,6 +42,25 @@
 #define ACPM_TX_TIMEOUT_US		500000
 
 #define ACPM_GS101_INITDATA_BASE	0xa000
+#define ACPM_EXYNOS7885_INITDATA_BASE	0x4b80
+
+/*
+ * Dynamic plugins (Exynos 7885): the framework header starts with the offset
+ * and number of plugin descriptors. A plugin the firmware wants attached but
+ * that is not yet is loaded from a firmware file and attached by the AP.
+ */
+#define ACPM_FW_PLUGINS			0x0
+#define ACPM_FW_NUM_PLUGINS		0x4
+#define ACPM_PLUGIN_DESC_SIZE		44
+#define ACPM_PLUGIN_ID			0
+#define ACPM_PLUGIN_BASE		4
+#define ACPM_PLUGIN_IS_ATTACHED		28
+#define ACPM_PLUGIN_SIZE		32
+#define ACPM_PLUGIN_STAY_ATTACHED	36
+#define ACPM_PLUGIN_FW_NAME		40
+#define ACPM_PLUGIN_FW_NAME_MAX		64
+#define ACPM_PROTOCOL_PLUGIN_ID		GENMASK(28, 26)
+#define ACPM_PROTOCOL_DP_ATTACH		BIT(25)
 
 /**
  * struct acpm_shmem - shared memory configuration information.
@@ -183,10 +204,13 @@ struct acpm_info {
  * struct acpm_match_data - of_device_id data.
  * @initdata_base:	offset in SRAM where the channels configuration resides.
  * @acpm_clk_dev_name:	base name for the ACPM clocks device that we're registering.
+ * @plugin_chan:	channel of the framework to attach dynamic plugins on, or
+ *			0 when the firmware has none to attach.
  */
 struct acpm_match_data {
 	loff_t initdata_base;
 	const char *acpm_clk_dev_name;
+	unsigned int plugin_chan;
 };
 
 #define client_to_acpm_chan(c) container_of(c, struct acpm_chan, cl)
@@ -697,6 +721,115 @@ static const struct acpm_ops exynos_acpm_driver_ops = {
 	},
 };
 
+/* Read a NUL-terminated string from SRAM, which only takes 32-bit accesses. */
+static void acpm_read_sram_string(struct acpm_info *acpm, u32 off, char *buf,
+				  size_t len)
+{
+	size_t i;
+
+	for (i = 0; i + 4 <= len; i += 4)
+		put_unaligned_le32(readl(acpm->sram_base + off + i), buf + i);
+	buf[len - 1] = '\0';
+}
+
+/*
+ * Descriptor of plugin @i if the kernel has to load and attach it (the
+ * firmware left it detached but wants it to stay attached), with its file
+ * name in @name; NULL otherwise.
+ */
+static void __iomem *acpm_plugin_to_attach(struct acpm_info *acpm, u32 i,
+					   char *name, size_t len)
+{
+	void __iomem *initdata = (void __iomem *)acpm->shmem;
+	void __iomem *desc = acpm->sram_base +
+			     readl(initdata + ACPM_FW_PLUGINS) +
+			     i * ACPM_PLUGIN_DESC_SIZE;
+
+	if (readl(desc + ACPM_PLUGIN_IS_ATTACHED) & 0xff ||
+	    !(readl(desc + ACPM_PLUGIN_STAY_ATTACHED) & 0xff) ||
+	    !readl(desc + ACPM_PLUGIN_FW_NAME))
+		return NULL;
+
+	acpm_read_sram_string(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), name, len);
+	return desc;
+}
+
+/*
+ * Plugin images are Samsung's and not built into the kernel: they must be in
+ * /lib/firmware (initramfs or root). Check for them before any mailbox channel
+ * is requested: a channel freed on deferral comes back in TXDONE_BY_POLL mode,
+ * and this controller has no poll timer. Clock consumers wait for us meanwhile.
+ */
+static int acpm_plugins_available(struct acpm_info *acpm)
+{
+	void __iomem *initdata = (void __iomem *)acpm->shmem;
+	u32 num = readl(initdata + ACPM_FW_NUM_PLUGINS);
+	char name[ACPM_PLUGIN_FW_NAME_MAX];
+	const struct firmware *fw;
+	u32 i;
+
+	for (i = 0; i < num; i++) {
+		if (!acpm_plugin_to_attach(acpm, i, name, sizeof(name)))
+			continue;
+		if (firmware_request_nowarn(&fw, name, acpm->dev))
+			return dev_err_probe(acpm->dev, -EPROBE_DEFER,
+					     "waiting for %s\n", name);
+		release_firmware(fw);
+	}
+
+	return 0;
+}
+
+static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
+{
+	struct device *dev = acpm->dev;
+	void __iomem *initdata = (void __iomem *)acpm->shmem;
+	u32 num = readl(initdata + ACPM_FW_NUM_PLUGINS);
+	u32 i;
+
+	for (i = 0; i < num; i++) {
+		char name[ACPM_PLUGIN_FW_NAME_MAX];
+		const struct firmware *fw;
+		struct acpm_xfer xfer;
+		void __iomem *desc;
+		u32 id, base, size, cmd[4] = { };
+		size_t j;
+		int ret;
+
+		desc = acpm_plugin_to_attach(acpm, i, name, sizeof(name));
+		if (!desc)
+			continue;
+
+		id = readl(desc + ACPM_PLUGIN_ID);
+		base = readl(desc + ACPM_PLUGIN_BASE) & ~1;
+		size = readl(desc + ACPM_PLUGIN_SIZE);
+
+		ret = firmware_request_nowarn(&fw, name, dev);
+		if (ret)
+			return dev_err_probe(dev, ret, "plugin %u: no %s\n", id, name);
+		if (fw->size > size || !base) {
+			dev_err(dev, "plugin %u: %s does not fit (%zu > %u)\n",
+				id, name, fw->size, size);
+			release_firmware(fw);
+			continue;
+		}
+		for (j = 0; j + 4 <= fw->size; j += 4)
+			writel(get_unaligned_le32(fw->data + j),
+			       acpm->sram_base + base + j);
+		release_firmware(fw);
+
+		cmd[0] = FIELD_PREP(ACPM_PROTOCOL_PLUGIN_ID, id) |
+			 ACPM_PROTOCOL_DP_ATTACH;
+		acpm_set_xfer(&xfer, cmd, ARRAY_SIZE(cmd), chan, true);
+		ret = acpm_do_xfer(&acpm->handle, &xfer);
+		if (ret)
+			return dev_err_probe(dev, ret, "plugin %u: attach failed\n", id);
+		dev_info(dev, "plugin %u (%s) attached\n", id, name);
+	}
+
+	return 0;
+}
+
 static int acpm_probe(struct platform_device *pdev)
 {
 	const struct acpm_match_data *match_data;
@@ -733,6 +866,12 @@ static int acpm_probe(struct platform_device *pdev)
 	acpm->shmem = acpm->sram_base + match_data->initdata_base;
 	acpm->dev = dev;
 
+	if (match_data->plugin_chan) {
+		ret = acpm_plugins_available(acpm);
+		if (ret)
+			return ret;
+	}
+
 	ret = acpm_channels_init(acpm);
 	if (ret)
 		return ret;
@@ -740,6 +879,12 @@ static int acpm_probe(struct platform_device *pdev)
 	acpm->handle.ops = &exynos_acpm_driver_ops;
 
 	platform_set_drvdata(pdev, acpm);
+
+	if (match_data->plugin_chan) {
+		ret = acpm_attach_plugins(acpm, match_data->plugin_chan);
+		if (ret)
+			return ret;
+	}
 
 	acpm_clk_pdev = platform_device_register_data(dev,
 						match_data->acpm_clk_dev_name,
@@ -880,10 +1025,20 @@ static const struct acpm_match_data acpm_gs101 = {
 	.acpm_clk_dev_name = "gs101-acpm-clk",
 };
 
+static const struct acpm_match_data acpm_exynos7885 = {
+	.initdata_base = ACPM_EXYNOS7885_INITDATA_BASE,
+	.acpm_clk_dev_name = "exynos7885-acpm-clk",
+	.plugin_chan = 4,
+};
+
 static const struct of_device_id acpm_match[] = {
 	{
 		.compatible = "google,gs101-acpm-ipc",
 		.data = &acpm_gs101,
+	},
+	{
+		.compatible = "samsung,exynos7885-acpm-ipc",
+		.data = &acpm_exynos7885,
 	},
 	{},
 };

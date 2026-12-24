@@ -15,6 +15,7 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
 	exynos7885-a20e.dtb		\
 	exynos7885-gta3xllte.dtb	\
 	exynos7885-jackpotlte.dtb	\
+	exynos7885-jackpot2lte.dtb	\
 	exynos850-a217f.dtb		\
 	exynos850-e850-96.dtb		\
 	exynos8855-smdk.dtb		\

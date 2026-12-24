@@ -4,4 +4,5 @@
 #
 obj-$(CONFIG_EXYNOS_THERMAL)			+= exynos_thermal.o
 exynos_thermal-y				:= exynos_tmu.o
+obj-$(CONFIG_EXYNOS7885_THERMAL)		+= exynos7885_tmu.o
 obj-$(CONFIG_EXYNOS_ACPM_THERMAL)		+= acpm-tmu.o

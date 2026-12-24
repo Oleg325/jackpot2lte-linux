@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Galaxy A8+ 2018 (jackpot2lte/SM-A730F) device tree source
+ */
+
+/dts-v1/;
+#include "exynos7885.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "Samsung Galaxy A8+ (2018)";
+	compatible = "samsung,jackpot2lte", "samsung,exynos7885";
+	chassis-type = "handset";
+
+	aliases {
+		mmc0 = &mmc_0;
+		mmc2 = &mmc_2;
+		serial0 = &serial_0;
+		serial1 = &serial_1;
+		serial2 = &serial_2;
+	};
+
+	chosen {
+		stdout-path = &serial_2;
+	};
+
+	/* 4GB RAM layout (same as jackpotlte); adjust for 6GB if needed */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x3da00000>,
+		      <0x0 0xc0000000 0x40000000>,
+		      <0x8 0x80000000 0x80000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Maxwell WLBT (Wi-Fi/BT) firmware shared memory */
+		wifibt@e9000000 {
+			compatible = "exynos,wifibt_if";
+			reg = <0x0 0xe9000000 0x400000>;
+			no-map;
+		};
+
+		/*
+		 * Exynos Characteristic Table placed by S-Boot (DVFS levels,
+		 * voltages); the ACPM fvp DVFS plugin reads it, so the kernel
+		 * must not be loaded there (unlike earlier boot images) and
+		 * this range must be reserved.
+		 */
+		ect@90000000 {
+			reg = <0x0 0x90000000 0x19000>;
+			no-map;
+		};
+
+		ramoops@91500000 {
+			compatible = "ramoops";
+			reg = <0x0 0x91500000 0x8000>;
+			record-size = <0x4000>;
+			console-size = <0x4000>;
+			ecc-size = <0>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&key_volup &key_voldown &key_power>;
+
+		volup-key {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+		};
+
+		voldown-key {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
+		};
+
+		power-key {
+			label = "Power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+	};
+
+	/* Maxwell WLBT (Wi-Fi/BT) core */
+	wlbt@120c0000 {
+		compatible = "samsung,scsc_wifibt";
+		reg = <0x0 0x120c0000 0x180>, <0x0 0x120e0000 0x180>;
+		interrupts = <0 57 4>, <0 21 4>, <0 286 4>;
+		interrupt-names = "MBOX", "ALIVE", "WDOG";
+		samsung,syscon-phandle = <&pmu_system_controller>;
+	};
+
+	/* TODO: Remove once S2MU004/S2MPU08 PMIC drivers exist */
+	reg_dummy: regulator-0 {
+		compatible = "regulator-fixed";
+		regulator-name = "dummy_reg";
+	};
+};
+
+&mmc_0 {
+	mmc-hs200-1_8v;
+	cap-mmc-highspeed;
+	non-removable;
+	card-detect-delay = <200>;
+	clock-frequency = <800000000>;
+	bus-width = <8>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 4>;
+	samsung,dw-mshc-ddr-timing = <2 4>;
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd0_clk_fast_slew_rate_3x &sd0_cmd &sd0_rdqs
+		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
+
+	status = "okay";
+};
+
+&mmc_2 {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	disable-wp;
+	vmmc-supply = <&vmmc_sd>;
+	vqmmc-supply = <&vqmmc_sd>;
+	cd-gpios = <&gpa0 7 GPIO_ACTIVE_LOW>;
+	card-detect-delay = <200>;
+	clock-frequency = <800000000>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <3 0 2 0>;
+	samsung,dw-mshc-ddr-timing = <3 0 2 1>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4>;
+	status = "okay";
+};
+
+&oscclk {
+	clock-frequency = <26000000>;
+};
+
+&pinctrl_alive {
+	key_volup: key-volup-pins {
+		samsung,pins = "gpa1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_voldown: key-voldown-pins {
+		samsung,pins = "gpa1-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_power: key-power-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	pmic_irq: pmic-irq-pins {
+		samsung,pins = "gpa2-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+};
+
+&serial_2 {
+	status = "okay";
+};
+
+&usbdrd {
+	vdd10-supply = <&reg_dummy>;
+	vdd33-supply = <&reg_dummy>;
+
+	status = "okay";
+};
+
+&usbdrd_dwc3 {
+	/*
+	 * GUSB2PHYCFG (8-bit UTMI+, no PHY suspend) and GFLADJ as in the
+	 * downstream kernel; needed for reliable USB data transfers.
+	 */
+	maximum-speed = "high-speed";
+	dr_mode = "peripheral";
+	phy_type = "utmi";
+	snps,quirk-frame-length-adjustment = <0x20>;
+	snps,dis_u2_susphy_quirk;
+	snps,dis_enblslpm_quirk;
+};
+
+&usbdrd_phy {
+	status = "okay";
+};
+
+&pmu_system_controller {
+	/* Samsung sec_reboot reason (INFORM3), read by S-Boot */
+	reboot-mode {
+		compatible = "syscon-reboot-mode";
+		offset = <0x80c>;
+		mode-normal = <0x12345670>;
+		mode-download = <0x12345671>;
+		mode-recovery = <0x12345674>;
+	};
+};
+
+&speedy {
+	status = "okay";
+
+	/* PMIC block (SPEEDY device 1); the RTC block is device 2 */
+	pmic: pmic@1 {
+		compatible = "samsung,s2mpu08-pmic";
+		reg = <0x1>;
+		interrupt-parent = <&gpa2>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pmic_irq>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		samsung,smpl-enable;
+
+		/*
+		 * Only regulators with a consumer are listed; the rest keep
+		 * whatever the bootloader/ACPM left configured.
+		 */
+		regulators {
+			vqmmc_sd: ldo2 {
+				regulator-name = "vqmmc_sd";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3375000>;
+			};
+
+			vmmc_sd: ldo35 {
+				regulator-name = "vmmc_sd";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3000000>;
+			};
+		};
+	};
+};
+
+&i2c_0 {
+	status = "okay";
+
+	/* S2MU004 fuel gauge (same register map as S2MU005) */
+	fuel-gauge@3b {
+		compatible = "samsung,s2mu004-fuel-gauge";
+		reg = <0x3b>;
+	};
+};
+
+&i2c_1 {
+	status = "okay";
+
+	/* S2MU004 charger/MUIC/RGB; fuel gauge is on i2c_0 at 0x3b */
+	pmic@3d {
+		compatible = "samsung,s2mu004-pmic";
+		reg = <0x3d>;
+
+		rgb {
+			compatible = "samsung,s2mu004-rgb";
+		};
+	};
+};

@@ -22,10 +22,13 @@ struct acpm_clk {
 	unsigned int mbox_chan_id;
 	struct acpm_handle *handle;
 	const struct acpm_clk_driver_data *drv_data;
+	unsigned long rate;
 };
 
 struct acpm_clk_variant {
 	const char *name;
+	/* rate left by the bootloader, for firmwares that cannot report it */
+	unsigned long boot_rate;
 };
 
 struct acpm_clk_driver_data {
@@ -41,6 +44,12 @@ struct acpm_clk_driver_data {
 #define ACPM_CLK(cname)					\
 	{						\
 		.name		= cname,		\
+	}
+
+#define ACPM_CLK_BOOT(cname, rate)			\
+	{						\
+		.name		= cname,		\
+		.boot_rate	= rate,			\
 	}
 
 static const struct acpm_clk_variant exynos850_acpm_clks[] = {
@@ -72,6 +81,28 @@ static const struct acpm_clk_variant gs101_acpm_clks[] = {
 	ACPM_CLK("bo"),
 };
 
+/*
+ * Exynos 7885/7904: DVFS goes through the "fvp" plugin on channel 1, which
+ * does not answer frequency queries; the CPU rates S-Boot leaves are known.
+ */
+static const struct acpm_clk_variant exynos7885_acpm_clks[] = {
+	ACPM_CLK("mif"),
+	ACPM_CLK("int"),
+	ACPM_CLK_BOOT("cpucl0", 1352000000),	/* Cortex-A73 */
+	ACPM_CLK_BOOT("cpucl1", 1014000000),	/* Cortex-A53 */
+	ACPM_CLK("g3d"),
+	ACPM_CLK("fsys"),
+	ACPM_CLK("cam"),
+	ACPM_CLK("disp"),
+	ACPM_CLK("aud"),
+};
+
+static const struct acpm_clk_driver_data acpm_clk_exynos7885 = {
+	.clks = exynos7885_acpm_clks,
+	.nr_clks = ARRAY_SIZE(exynos7885_acpm_clks),
+	.mbox_chan_id = 1,
+};
+
 static unsigned long bypass_acpm_exynos850_get_rate(struct clk_hw *hw,
 						    unsigned long parent_rate)
 {
@@ -95,21 +126,27 @@ static unsigned long acpm_clk_recalc_rate(struct clk_hw *hw,
 					  unsigned long parent_rate)
 {
 	struct acpm_clk *clk = to_acpm_clk(hw);
+	unsigned long rate;
 
 	if (clk->drv_data->get_rate)
 		return clk->drv_data->get_rate(hw, parent_rate);
 
-	return clk->handle->ops->dvfs.get_rate(clk->handle, clk->mbox_chan_id,
+	rate = clk->handle->ops->dvfs.get_rate(clk->handle, clk->mbox_chan_id,
 					       clk->id);
+	return rate ?: clk->rate;
 }
 
 static int acpm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 			     unsigned long parent_rate)
 {
 	struct acpm_clk *clk = to_acpm_clk(hw);
+	int ret;
 
-	return clk->handle->ops->dvfs.set_rate(clk->handle, clk->mbox_chan_id,
-					       clk->id, rate);
+	ret = clk->handle->ops->dvfs.set_rate(clk->handle, clk->mbox_chan_id,
+					      clk->id, rate);
+	if (!ret)
+		clk->rate = rate;
+	return ret;
 }
 
 static const struct clk_ops acpm_clk_ops = {
@@ -187,6 +224,7 @@ static int acpm_clk_probe(struct platform_device *pdev)
 		aclk->id = i;
 		aclk->handle = acpm_handle;
 		aclk->mbox_chan_id = mbox_chan_id;
+		aclk->rate = drv_data->clks[i].boot_rate;
 
 		hws[i] = &aclk->hw;
 
@@ -202,6 +240,7 @@ static int acpm_clk_probe(struct platform_device *pdev)
 
 static const struct platform_device_id acpm_clk_id[] = {
 	{ .name = "exynos850-acpm-clk", (kernel_ulong_t)&acpm_clk_exynos850 },
+	{ .name = "exynos7885-acpm-clk", (kernel_ulong_t)&acpm_clk_exynos7885 },
 	{ .name = "gs101-acpm-clk", (kernel_ulong_t)&acpm_clk_gs101 },
 	{ }
 };

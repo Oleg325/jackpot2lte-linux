@@ -8,6 +8,7 @@
 
 #include <dt-bindings/clock/exynos7885.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/thermal/thermal.h>
 
 / {
 	compatible = "samsung,exynos7885";
@@ -92,6 +93,11 @@
 		cpu0: cpu@100 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x100>;
 			enable-method = "psci";
 		};
@@ -99,6 +105,11 @@
 		cpu1: cpu@101 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x101>;
 			enable-method = "psci";
 		};
@@ -106,6 +117,11 @@
 		cpu2: cpu@102 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x102>;
 			enable-method = "psci";
 		};
@@ -113,6 +129,11 @@
 		cpu3: cpu@103 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x103>;
 			enable-method = "psci";
 		};
@@ -120,6 +141,11 @@
 		cpu4: cpu@200 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x200>;
 			enable-method = "psci";
 		};
@@ -127,6 +153,11 @@
 		cpu5: cpu@201 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
+			capacity-dmips-mhz = <485>;
+			dynamic-power-coefficient = <110>;
+			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+			operating-points-v2 = <&cpucl1_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x201>;
 			enable-method = "psci";
 		};
@@ -134,6 +165,11 @@
 		cpu6: cpu@0 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a73";
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <550>;
+			clocks = <&acpm_ipc 2>;	/* CPUCL0 */
+			operating-points-v2 = <&cpucl0_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x0>;
 			enable-method = "psci";
 		};
@@ -141,6 +177,11 @@
 		cpu7: cpu@1 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a73";
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <550>;
+			clocks = <&acpm_ipc 2>;	/* CPUCL0 */
+			operating-points-v2 = <&cpucl0_opp_table>;
+			#cooling-cells = <2>;
 			reg = <0x1>;
 			enable-method = "psci";
 		};
@@ -171,16 +212,212 @@
 		};
 	};
 
+	firmware {
+		/* Alive Clock and Power Manager: DVFS (voltages by the firmware) */
+		acpm_ipc: power-management {
+			compatible = "samsung,exynos7885-acpm-ipc";
+			#clock-cells = <1>;
+			mboxes = <&ap2apm_mailbox>;
+			shmem = <&apm_sram>;
+		};
+	};
+
+	/*
+	 * Energy model for EAS: P = dynamic-power-coefficient * V^2 * f
+	 * per core with the OPP voltages below. The coefficients are the
+	 * mainline HiSilicon Hi3660's for the same pair of cores (A53 110,
+	 * A73 550 uW/MHz/V^2); the voltages are estimates because ACPM sets
+	 * the real ones and there is no cpu-supply.
+	 */
+	cpucl0_opp_table: opp-table-cpucl0 {
+		/*
+		 * Cortex-A73; levels and minimum from the Samsung cpufreq DT.
+		 * ACPM sets the real voltages (no cpu-supply here): opp-microvolt
+		 * only feeds the energy model (0.70 V at 936 MHz, linear to
+		 * 1.10 V at the 7885's 2184 MHz).
+		 */
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-936000000 {
+			opp-hz = /bits/ 64 <936000000>;
+			opp-microvolt = <700000>;
+		};
+
+		opp-1144000000 {
+			opp-hz = /bits/ 64 <1144000000>;
+			opp-microvolt = <768750>;
+		};
+
+		opp-1352000000 {
+			opp-hz = /bits/ 64 <1352000000>;
+			opp-microvolt = <831250>;
+		};
+
+		opp-1560000000 {
+			opp-hz = /bits/ 64 <1560000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-1664000000 {
+			opp-hz = /bits/ 64 <1664000000>;
+			opp-microvolt = <931250>;
+		};
+
+		opp-1768000000 {
+			opp-hz = /bits/ 64 <1768000000>;
+			opp-microvolt = <968750>;
+		};
+	};
+
+	cpucl1_opp_table: opp-table-cpucl1 {
+		/*
+		 * Cortex-A53; levels and minimum from the Samsung cpufreq DT.
+		 * ACPM sets the real voltages: opp-microvolt only feeds the
+		 * energy model (0.65 V at 449 MHz, linear to 1.05 V at 1690 MHz).
+		 */
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-449000000 {
+			opp-hz = /bits/ 64 <449000000>;
+			opp-microvolt = <650000>;
+		};
+
+		opp-546000000 {
+			opp-hz = /bits/ 64 <546000000>;
+			opp-microvolt = <681250>;
+		};
+
+		opp-676000000 {
+			opp-hz = /bits/ 64 <676000000>;
+			opp-microvolt = <725000>;
+		};
+
+		opp-757000000 {
+			opp-hz = /bits/ 64 <757000000>;
+			opp-microvolt = <750000>;
+		};
+
+		opp-839000000 {
+			opp-hz = /bits/ 64 <839000000>;
+			opp-microvolt = <775000>;
+		};
+
+		opp-902000000 {
+			opp-hz = /bits/ 64 <902000000>;
+			opp-microvolt = <793750>;
+		};
+
+		opp-1014000000 {
+			opp-hz = /bits/ 64 <1014000000>;
+			opp-microvolt = <831250>;
+		};
+
+		opp-1144000000 {
+			opp-hz = /bits/ 64 <1144000000>;
+			opp-microvolt = <875000>;
+		};
+
+		opp-1248000000 {
+			opp-hz = /bits/ 64 <1248000000>;
+			opp-microvolt = <906250>;
+		};
+
+		opp-1352000000 {
+			opp-hz = /bits/ 64 <1352000000>;
+			opp-microvolt = <943750>;
+		};
+
+		opp-1482000000 {
+			opp-hz = /bits/ 64 <1482000000>;
+			opp-microvolt = <981250>;
+		};
+
+		opp-1586000000 {
+			opp-hz = /bits/ 64 <1586000000>;
+			opp-microvolt = <1018750>;
+		};
+
+		opp-1690000000 {
+			opp-hz = /bits/ 64 <1690000000>;
+			opp-microvolt = <1050000>;
+		};
+	};
+
+	thermal-zones {
+		cpu-thermal {
+			/* polled: the TMU is read-only, see exynos7885_tmu.c */
+			polling-delay = <1000>;
+			polling-delay-passive = <250>;
+			thermal-sensors = <&tmu_cpu 0>;
+
+			trips {
+				cpu_alert: cpu-alert {
+					temperature = <75000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+
+				cpu_hot: cpu-hot {
+					temperature = <90000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+
+				cpu-crit {
+					temperature = <110000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map-big {
+					trip = <&cpu_alert>;
+					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+
+				map-all {
+					trip = <&cpu_hot>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+	};
+
 	soc: soc@0 {
 		compatible = "simple-bus";
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges = <0x0 0x0 0x0 0x20000000>;
 
+		apm_sram: sram@2052000 {
+			compatible = "mmio-sram";
+			reg = <0x2052000 0x1b000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x2052000 0x1b000>;
+		};
+
 		chipid@10000000 {
 			compatible = "samsung,exynos7885-chipid",
 				     "samsung,exynos850-chipid";
 			reg = <0x10000000 0x24>;
+		};
+
+		tmu_cpu: tmu@10070000 {
+			compatible = "samsung,exynos7885-tmu";
+			reg = <0x10070000 0x400>;
+			#thermal-sensor-cells = <1>;
 		};
 
 		gic: interrupt-controller@12301000 {
@@ -277,6 +514,16 @@
 			};
 		};
 
+		speedy: i2c@11ce0000 {
+			compatible = "samsung,exynos7885-speedy";
+			reg = <0x11ce0000 0x2000>;
+			interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			status = "disabled";
+		};
+
 		pinctrl_fsys: pinctrl@13430000 {
 			compatible = "samsung,exynos7885-pinctrl";
 			reg = <0x13430000 0x1000>;
@@ -293,6 +540,14 @@
 			compatible = "samsung,exynos7885-pinctrl";
 			reg = <0x148f0000 0x1000>;
 			interrupts = <GIC_SPI 130 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		ap2apm_mailbox: mailbox@11c40000 {
+			compatible = "samsung,exynos7885-mbox",
+				     "samsung,exynos850-mbox";
+			reg = <0x11c40000 0x1000>;
+			interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL_HIGH>;
+			#mbox-cells = <0>;
 		};
 
 		pmu_system_controller: system-controller@11c80000 {
@@ -314,6 +569,59 @@
 			fifo-depth = <0x40>;
 
 			status = "disabled";
+		};
+
+		mmc_2: mmc@13550000 {
+			compatible = "samsung,exynos7885-dw-mshc-smu",
+				     "samsung,exynos7-dw-mshc-smu";
+			reg = <0x13550000 0x2000>;
+			interrupts = <GIC_SPI 147 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_fsys CLK_GOUT_MMC_CARD_ACLK>,
+				 <&cmu_fsys CLK_GOUT_MMC_CARD_SDCLKIN>;
+			clock-names = "biu", "ciu";
+			fifo-depth = <0x40>;
+
+			status = "disabled";
+		};
+
+		usbdrd_phy: phy@135d0000 {
+			compatible = "samsung,exynos7885-usbdrd-phy";
+			reg = <0x135d0000 0x100>;
+			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_20PHYCTRL>,
+				 <&cmu_fsys CLK_FSYS_USB20PHY_CLKCORE>;
+			clock-names = "phy", "ref";
+			/* PHY reference clock: USB PLL at 50 MHz */
+			assigned-clocks = <&cmu_fsys CLK_MOUT_USB_PLL>,
+					  <&cmu_fsys CLK_FOUT_USB_PLL>;
+			assigned-clock-parents = <&cmu_fsys CLK_FOUT_USB_PLL>;
+			assigned-clock-rates = <0>, <50000000>;
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			#phy-cells = <1>;
+			status = "disabled";
+		};
+
+		usbdrd: usb@13600000 {
+			compatible = "samsung,exynos7885-dwusb3",
+				     "samsung,exynos850-dwusb3";
+			ranges = <0x0 0x13600000 0x10000>;
+			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_BUS_CLK_EARLY>,
+				 <&cmu_fsys CLK_FSYS_USB30DRD_REF_CLK>;
+			clock-names = "bus_early", "ref";
+			assigned-clocks = <&cmu_fsys CLK_MOUT_FSYS_USB30DRD_USER>;
+			assigned-clock-parents = <&cmu_top CLK_DOUT_FSYS_USB30DRD>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			usbdrd_dwc3: usb@0 {
+				compatible = "snps,dwc3";
+				reg = <0x0 0x10000>;
+				interrupts = <GIC_SPI 135 IRQ_TYPE_LEVEL_HIGH>;
+				phys = <&usbdrd_phy 0>;
+				phy-names = "usb2-phy";
+			};
 		};
 
 		serial_0: serial@13800000 {

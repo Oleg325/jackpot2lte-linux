@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0
+config SCSC_BT
+	tristate "Samsung SCSC Maxwell Bluetooth"
+	depends on SCSC_CORE && BT
+	help
+	  Bluetooth of the Samsung SCSC (Maxwell) WLBT subsystem of Exynos
+	  7885/7904, as an HCI device for BlueZ. The BT service and its
+	  shared-memory H4 transport come from the Samsung downstream kernel.
+	  hci0 appears after "echo 1 > /sys/module/scsc_bt/parameters/enable",
+	  once the firmware can be read.

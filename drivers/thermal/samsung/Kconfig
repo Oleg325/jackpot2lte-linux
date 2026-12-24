@@ -11,6 +11,14 @@ config EXYNOS_THERMAL
 	  This driver uses the Exynos core thermal APIs and TMU configuration
 	  data from the supported SoCs.
 
+config EXYNOS7885_THERMAL
+	tristate "Exynos 7885 TMU (read-only) driver"
+	depends on THERMAL_OF
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	help
+	  Temperature of the Exynos 7885/7904 TMU, as programmed by the
+	  bootloader, for thermal zones in the device tree.
+
 config EXYNOS_ACPM_THERMAL
 	tristate "Exynos ACPM thermal management unit driver"
 	depends on THERMAL_OF

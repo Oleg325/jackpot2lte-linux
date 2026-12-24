@@ -17,6 +17,8 @@
 #include <linux/mfd/samsung/s2mps14.h>
 #include <linux/mfd/samsung/s2mps15.h>
 #include <linux/mfd/samsung/s2mpu02.h>
+#include <linux/mfd/samsung/s2mpu08.h>
+#include <linux/mfd/samsung/s2mu004.h>
 #include <linux/mfd/samsung/s2mu005.h>
 #include <linux/mfd/samsung/s5m8767.h>
 #include <linux/module.h>
@@ -60,6 +62,20 @@ static bool s2mpu02_volatile(struct device *dev, unsigned int reg)
 	case S2MPU02_REG_INT1M:
 	case S2MPU02_REG_INT2M:
 	case S2MPU02_REG_INT3M:
+		return false;
+	default:
+		return true;
+	}
+}
+
+static bool s2mu004_volatile(struct device *dev, unsigned int reg)
+{
+	switch (reg) {
+	case S2MU004_REG_SC_INT1_MASK:
+	case S2MU004_REG_SC_INT2_MASK:
+	case S2MU004_REG_AFC_INT_MASK:
+	case S2MU004_REG_MUIC_INT1_MASK:
+	case S2MU004_REG_MUIC_INT2_MASK:
 		return false;
 	default:
 		return true;
@@ -143,6 +159,57 @@ static const struct regmap_config s2mpu05_regmap_config = {
 	.val_bits = 8,
 };
 
+/* PMIC block of the S2MPU08, behind the Exynos SPEEDY bus */
+static const struct regmap_config s2mpu08_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+};
+
+/*
+ * The TOP block of the S2MPU08 (interrupt source and mask) is SPEEDY device
+ * 0, which is no valid address for an I2C client: plain SMBus transfers on
+ * the adapter reach it.
+ */
+static int s2mpu08_top_read(void *context, unsigned int reg, unsigned int *val)
+{
+	union i2c_smbus_data data;
+	int ret;
+
+	ret = i2c_smbus_xfer(context, S2MPU08_TOP_ADDR, 0, I2C_SMBUS_READ, reg,
+			     I2C_SMBUS_BYTE_DATA, &data);
+	if (ret < 0)
+		return ret;
+
+	*val = data.byte;
+	return 0;
+}
+
+static int s2mpu08_top_write(void *context, unsigned int reg, unsigned int val)
+{
+	union i2c_smbus_data data = { .byte = val };
+
+	return i2c_smbus_xfer(context, S2MPU08_TOP_ADDR, 0, I2C_SMBUS_WRITE, reg,
+			      I2C_SMBUS_BYTE_DATA, &data);
+}
+
+static const struct regmap_config s2mpu08_top_regmap_config = {
+	.name = "common",
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = S2MPU08_TOP_REG_INTSRC_MASK,
+	.reg_read = s2mpu08_top_read,
+	.reg_write = s2mpu08_top_write,
+};
+
+static const struct regmap_config s2mu004_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+
+	.max_register = S2MU004_REG_MAX,
+	.volatile_reg = s2mu004_volatile,
+	.cache_type = REGCACHE_FLAT_S,
+};
+
 static const struct regmap_config s2mu005_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
@@ -175,6 +242,17 @@ static int sec_pmic_i2c_probe(struct i2c_client *client)
 	if (IS_ERR(regmap_pmic))
 		return dev_err_probe(&client->dev, PTR_ERR(regmap_pmic),
 				     "regmap init failed\n");
+
+	if (pdata->device_type == S2MPU08) {
+		struct regmap *regmap_top;
+
+		/* sec_irq_init() finds it by its name */
+		regmap_top = devm_regmap_init(&client->dev, NULL, client->adapter,
+					      &s2mpu08_top_regmap_config);
+		if (IS_ERR(regmap_top))
+			return dev_err_probe(&client->dev, PTR_ERR(regmap_top),
+					     "TOP regmap init failed\n");
+	}
 
 	return sec_pmic_probe(&client->dev, pdata->device_type, client->irq,
 			      regmap_pmic, client);
@@ -225,6 +303,16 @@ static const struct sec_pmic_i2c_platform_data s2mpu05_data = {
 	.device_type = S2MPU05,
 };
 
+static const struct sec_pmic_i2c_platform_data s2mpu08_data = {
+	.regmap_cfg = &s2mpu08_regmap_config,
+	.device_type = S2MPU08,
+};
+
+static const struct sec_pmic_i2c_platform_data s2mu004_data = {
+	.regmap_cfg = &s2mu004_regmap_config,
+	.device_type = S2MU004,
+};
+
 static const struct sec_pmic_i2c_platform_data s2mu005_data = {
 	.regmap_cfg = &s2mu005_regmap_config,
 	.device_type = S2MU005,
@@ -244,6 +332,8 @@ static const struct of_device_id sec_pmic_i2c_of_match[] = {
 	{ .compatible = "samsung,s2mps15-pmic", .data = &s2mps15_data, },
 	{ .compatible = "samsung,s2mpu02-pmic", .data = &s2mpu02_data, },
 	{ .compatible = "samsung,s2mpu05-pmic", .data = &s2mpu05_data, },
+	{ .compatible = "samsung,s2mpu08-pmic", .data = &s2mpu08_data, },
+	{ .compatible = "samsung,s2mu004-pmic", .data = &s2mu004_data, },
 	{ .compatible = "samsung,s2mu005-pmic", .data = &s2mu005_data, },
 	{ .compatible = "samsung,s5m8767-pmic", .data = &s5m8767_data, },
 	{ },

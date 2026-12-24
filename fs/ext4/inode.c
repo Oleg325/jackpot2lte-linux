@@ -6671,10 +6671,12 @@ struct inode *__ext4_iget(struct super_block *sb, unsigned long ino,
 		goto bad_inode;
 	}
 	if (IS_CASEFOLDED(inode) && !ext4_has_feature_casefold(inode->i_sb)) {
-		ext4_error_inode(inode, function, line, 0,
-				 "casefold flag without casefold feature");
-		ret = -EFSCORRUPTED;
-		goto bad_inode;
+		/*
+		 * Samsung's Android ext4 sets the casefold inode flag on
+		 * /data/media without setting the incompat feature bit.
+		 * Ignore the flag instead of failing the lookup.
+		 */
+		inode->i_flags &= ~S_CASEFOLD;
 	}
 	if (IS_ENCRYPTED(inode) && sb->s_blocksize > PAGE_SIZE) {
 		ext4_error_inode(inode, function, line, 0,

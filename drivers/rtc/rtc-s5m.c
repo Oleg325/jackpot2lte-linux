@@ -9,10 +9,12 @@
 
 #include <linux/module.h>
 #include <linux/i2c.h>
+#include <linux/of.h>
 #include <linux/bcd.h>
 #include <linux/reboot.h>
 #include <linux/regmap.h>
 #include <linux/rtc.h>
+#include <linux/string_choices.h>
 #include <linux/platform_device.h>
 #include <linux/mfd/samsung/core.h>
 #include <linux/mfd/samsung/rtc.h>
@@ -159,6 +161,23 @@ static const struct s5m_rtc_reg_config s2mps15_rtc_regs = {
 	.write_alarm_udr_mask	= S2MPS15_RTC_AUDR_MASK,
 };
 
+/*
+ * Register map for S2MPU08 - the S2MPS15 update bits, but with a millisecond
+ * register before the time, so time and alarms are one register later.
+ */
+static const struct s5m_rtc_reg_config s2mpu08_rtc_regs = {
+	.regs_count		= 7,
+	.time			= S2MPS_RTC_SEC + 1,
+	.ctrl			= S2MPS_RTC_CTRL,
+	.alarm0			= S2MPS_ALARM0_SEC + 1,
+	.alarm1			= S2MPS_ALARM1_SEC + 1,
+	.udr_update		= S2MPS_RTC_UDR_CON,
+	.autoclear_udr_mask	= S2MPS_RTC_WUDR_MASK,
+	.read_time_udr_mask	= S2MPS_RTC_RUDR_MASK,
+	.write_time_udr_mask	= S2MPS15_RTC_WUDR_MASK,
+	.write_alarm_udr_mask	= S2MPS15_RTC_AUDR_MASK,
+};
+
 struct s5m_rtc_info {
 	struct device *dev;
 	struct sec_pmic_dev *s5m87xx;
@@ -168,6 +187,8 @@ struct s5m_rtc_info {
 	enum sec_device_type device_type;
 	int rtc_24hr_mode;
 	const struct s5m_rtc_reg_config	*regs;
+	/* S2MPU08: the SMPL/WTSR enable bits this driver set */
+	unsigned int wtsr_smpl;
 };
 
 static const struct regmap_config s5m_rtc_regmap_config = {
@@ -254,6 +275,7 @@ static int s5m_check_pending_alarm_interrupt(struct s5m_rtc_info *info,
 		val &= S5M_ALARM0_STATUS;
 		break;
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -302,6 +324,7 @@ static int s5m8767_rtc_set_alarm_reg(struct s5m_rtc_info *info)
 		udr_mask |= S5M_RTC_TIME_EN_MASK;
 		break;
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -353,6 +376,7 @@ static int s5m_rtc_read_time(struct device *dev, struct rtc_time *tm)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -377,6 +401,7 @@ static int s5m_rtc_set_time(struct device *dev, struct rtc_time *tm)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -415,6 +440,7 @@ static int s5m_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alrm)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -454,6 +480,7 @@ static int s5m_rtc_stop_alarm(struct s5m_rtc_info *info)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -493,6 +520,7 @@ static int s5m_rtc_start_alarm(struct s5m_rtc_info *info)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -531,6 +559,7 @@ static int s5m_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alrm)
 	switch (info->device_type) {
 	case S5M8767X:
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -612,6 +641,7 @@ static int s5m8767_rtc_init_reg(struct s5m_rtc_info *info)
 		break;
 
 	case S2MPG10:
+	case S2MPU08:
 	case S2MPS15X:
 	case S2MPS14X:
 	case S2MPS13X:
@@ -661,6 +691,50 @@ static int s5m_rtc_restart_s2mpg10(struct sys_off_data *data)
 	return ret ? NOTIFY_BAD : NOTIFY_DONE;
 }
 
+/*
+ * S2MPU08: SMPL starts the system again after a short loss of the battery
+ * (a drop), WTSR power-cycles the rails after a watchdog reset; the vendor
+ * kernel turns both on with WTSR after 1 s and SMPL within 100 ms. Here the
+ * PMIC's DT node turns each one on. The shutdown turns them off again, so a
+ * power-off or a reboot is not taken for either.
+ */
+#define S2MPU08_WTSR_SMPL_WTSRT_1000MS	(3 << 0)
+#define S2MPU08_WTSR_SMPL_SMPLT_100MS	(0 << 3)
+
+static int s5m_rtc_s2mpu08_wtsr_smpl(struct s5m_rtc_info *info,
+				     struct device_node *np)
+{
+	unsigned int val;
+	int ret;
+
+	if (of_property_read_bool(np, "samsung,smpl-enable"))
+		info->wtsr_smpl |= SMPL_ENABLE_MASK;
+	if (of_property_read_bool(np, "samsung,wtsr-enable"))
+		info->wtsr_smpl |= WTSR_ENABLE_MASK;
+	if (!info->wtsr_smpl)
+		return 0;
+
+	val = info->wtsr_smpl | S2MPU08_WTSR_SMPL_WTSRT_1000MS |
+	      S2MPU08_WTSR_SMPL_SMPLT_100MS;
+	ret = regmap_write(info->regmap, S2MPS_WTSR_SMPL_CNTL, val);
+	if (ret)
+		return dev_err_probe(info->dev, ret, "Failed to set SMPL/WTSR\n");
+
+	dev_info(info->dev, "SMPL %s, WTSR %s\n",
+		 str_on_off(info->wtsr_smpl & SMPL_ENABLE_MASK),
+		 str_on_off(info->wtsr_smpl & WTSR_ENABLE_MASK));
+	return 0;
+}
+
+static void s5m_rtc_shutdown(struct platform_device *pdev)
+{
+	struct s5m_rtc_info *info = platform_get_drvdata(pdev);
+
+	if (info && info->wtsr_smpl)
+		regmap_clear_bits(info->regmap, S2MPS_WTSR_SMPL_CNTL,
+				  SMPL_ENABLE_MASK | WTSR_ENABLE_MASK);
+}
+
 static int s5m_rtc_probe(struct platform_device *pdev)
 {
 	struct sec_pmic_dev *s5m87xx = dev_get_drvdata(pdev->dev.parent);
@@ -676,9 +750,16 @@ static int s5m_rtc_probe(struct platform_device *pdev)
 	info->regmap = dev_get_regmap(pdev->dev.parent, "rtc");
 	if (!info->regmap) {
 		const struct regmap_config *regmap_cfg;
+		u16 rtc_addr = RTC_I2C_ADDR;
 		struct i2c_client *i2c;
 
 		switch (device_type) {
+		case S2MPU08:
+			regmap_cfg = &s2mps14_rtc_regmap_config;
+			info->regs = &s2mpu08_rtc_regs;
+			/* SPEEDY device id of the RTC block */
+			rtc_addr = 0x02;
+			break;
 		case S2MPS15X:
 			regmap_cfg = &s2mps14_rtc_regmap_config;
 			info->regs = &s2mps15_rtc_regs;
@@ -703,7 +784,7 @@ static int s5m_rtc_probe(struct platform_device *pdev)
 
 		i2c = devm_i2c_new_dummy_device(&pdev->dev,
 						s5m87xx->i2c->adapter,
-						RTC_I2C_ADDR);
+						rtc_addr);
 		if (IS_ERR(i2c))
 			return dev_err_probe(&pdev->dev, PTR_ERR(i2c),
 					     "Failed to allocate I2C\n");
@@ -738,6 +819,12 @@ static int s5m_rtc_probe(struct platform_device *pdev)
 	ret = s5m8767_rtc_init_reg(info);
 	if (ret)
 		return ret;
+
+	if (device_type == S2MPU08) {
+		ret = s5m_rtc_s2mpu08_wtsr_smpl(info, pdev->dev.parent->of_node);
+		if (ret)
+			return ret;
+	}
 
 	info->rtc_dev = devm_rtc_allocate_device(&pdev->dev);
 	if (IS_ERR(info->rtc_dev))
@@ -812,6 +899,7 @@ static const struct platform_device_id s5m_rtc_id[] = {
 	{ .name = "s2mps13-rtc", .driver_data = S2MPS13X },
 	{ .name = "s2mps14-rtc", .driver_data = S2MPS14X },
 	{ .name = "s2mps15-rtc", .driver_data = S2MPS15X },
+	{ .name = "s2mpu08-rtc", .driver_data = S2MPU08 },
 	{ }
 };
 MODULE_DEVICE_TABLE(platform, s5m_rtc_id);
@@ -822,6 +910,7 @@ static struct platform_driver s5m_rtc_driver = {
 		.pm	= &s5m_rtc_pm_ops,
 	},
 	.probe		= s5m_rtc_probe,
+	.shutdown	= s5m_rtc_shutdown,
 	.id_table	= s5m_rtc_id,
 };
 

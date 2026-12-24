@@ -273,6 +273,19 @@ static const struct s2mu005_fg_variant s2mu005_fg_variant = {
 	.has_monout = true,
 };
 
+static const struct power_supply_desc s2mu004_fg_desc = {
+	.name = "s2mu004-fuel-gauge",
+	.type = POWER_SUPPLY_TYPE_BATTERY,
+	.properties = s2mu005_fg_properties,
+	.num_properties = ARRAY_SIZE(s2mu005_fg_properties),
+	.get_property = s2mu005_fg_get_property,
+};
+
+static const struct s2mu005_fg_variant s2mu004_fg_variant = {
+	.desc = &s2mu004_fg_desc,
+	.has_monout = true,
+};
+
 static const struct s2mu005_fg_variant s2mu106_fg_variant = {
 	.desc = &s2mu106_fg_desc,
 	.has_monout = false,
@@ -327,6 +340,10 @@ static const struct of_device_id s2mu005_fg_of_match_table[] = {
 	{
 		.compatible = "samsung,s2mu005-fuel-gauge",
 		.data = &s2mu005_fg_variant,
+	},
+	{
+		.compatible = "samsung,s2mu004-fuel-gauge",
+		.data = &s2mu004_fg_variant,
 	},
 	{
 		.compatible = "samsung,s2mu106-fuel-gauge",

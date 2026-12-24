@@ -16,6 +16,7 @@
 #include <linux/mfd/samsung/s2mps14.h>
 #include <linux/mfd/samsung/s2mpu02.h>
 #include <linux/mfd/samsung/s2mpu05.h>
+#include <linux/mfd/samsung/s2mpu08.h>
 #include <linux/mfd/samsung/s2mu005.h>
 #include <linux/mfd/samsung/s5m8767.h>
 #include <linux/regmap.h>
@@ -224,6 +225,37 @@ static const struct regmap_irq s2mpu05_irqs[] = {
 	REGMAP_IRQ_REG(S2MPU05_IRQ_TSD, 2, S2MPU05_IRQ_TSD_MASK),
 };
 
+static const struct regmap_irq s2mpu08_top_irqs[] = {
+	REGMAP_IRQ_REG(S2MPU08_TOP_IRQ_PMIC, 0, BIT(0)),
+	REGMAP_IRQ_REG(S2MPU08_TOP_IRQ_CODEC, 0, BIT(1)),
+};
+
+static const struct regmap_irq s2mpu08_irqs[] = {
+	REGMAP_IRQ_REG(S2MPU08_IRQ_PWRONF, 0, BIT(0)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_PWRONR, 0, BIT(1)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_JIGONBF, 0, BIT(2)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_JIGONBR, 0, BIT(3)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_ACOKF, 0, BIT(4)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_ACOKR, 0, BIT(5)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_PWRON1S, 0, BIT(6)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_MREVENT, 0, BIT(7)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_RTC60S, 1, BIT(0)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_RTCA1, 1, BIT(1)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_RTCA0, 1, BIT(2)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_SMPL, 1, BIT(3)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_RTC1S, 1, BIT(4)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_WTSR, 1, BIT(5)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_SCLDO2, 1, BIT(6)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_INT120C, 2, BIT(0)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_INT140C, 2, BIT(1)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_TSD, 2, BIT(2)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_SCLDO18, 2, BIT(3)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_SCLDO19, 2, BIT(4)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_SCLDO35, 2, BIT(5)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_MRBF, 2, BIT(6)),
+	REGMAP_IRQ_REG(S2MPU08_IRQ_MRBR, 2, BIT(7)),
+};
+
 static const struct regmap_irq s2mu005_irqs[] = {
 	REGMAP_IRQ_REG(S2MU005_IRQ_CHGR_DETBAT, 0, S2MU005_IRQ_CHGR_DETBAT_MASK),
 	REGMAP_IRQ_REG(S2MU005_IRQ_CHGR_BAT, 0, S2MU005_IRQ_CHGR_BAT_MASK),
@@ -397,6 +429,25 @@ static const struct regmap_irq_chip s2mpu05_irq_chip = {
 	.ack_base = S2MPU05_REG_INT1,
 };
 
+/* The TOP source bits are read-only; the PMIC's INT1..INT3 clear on read */
+static const struct regmap_irq_chip s2mpu08_irq_chip = {
+	.name = "s2mpu08",
+	.status_base = S2MPU08_TOP_REG_INTSRC,
+	.mask_base = S2MPU08_TOP_REG_INTSRC_MASK,
+	.num_regs = 1,
+	.irqs = s2mpu08_top_irqs,
+	.num_irqs = ARRAY_SIZE(s2mpu08_top_irqs),
+};
+
+static const struct regmap_irq_chip s2mpu08_irq_chip_pmic = {
+	.name = "s2mpu08-pmic",
+	.status_base = S2MPU08_REG_INT1,
+	.mask_base = S2MPU08_REG_INT1M,
+	.num_regs = 3,
+	.irqs = s2mpu08_irqs,
+	.num_irqs = ARRAY_SIZE(s2mpu08_irqs),
+};
+
 static const struct regmap_irq_chip s2mu005_irq_chip = {
 	.name = "s2mu005",
 	.irqs = s2mu005_irqs,
@@ -476,6 +527,56 @@ static struct regmap_irq_chip_data *sec_irq_init_s2mpg1x(struct sec_pmic_dev *se
 	return s2mpg1x_add_chained_pmic(sec_pmic, chained_pirq, irq_data, chained_irq_chip);
 }
 
+/*
+ * S2MPU08: one line for the PMIC and the codec. The TOP chip carries the
+ * domain of the PMIC's DT node, so the codec takes its interrupt from there
+ * (interrupts-extended = <&pmic S2MPU08_TOP_IRQ_CODEC>); the PMIC's own
+ * interrupts, for the MFD cells, sit in a second domain without a node.
+ */
+static struct regmap_irq_chip_data *sec_irq_init_s2mpu08(struct sec_pmic_dev *sec_pmic)
+{
+	struct device *dev = sec_pmic->dev;
+	struct regmap_irq_chip_data *top, *pmic;
+	struct regmap *regmap_top;
+	int irq, ret;
+
+	if (!sec_pmic->irq) {
+		dev_warn(dev, "No interrupt specified, no interrupts\n");
+		return NULL;
+	}
+
+	/*
+	 * Without interrupts the regulators (and the rest) still work: carry
+	 * on without them rather than fail the whole PMIC.
+	 */
+	regmap_top = dev_get_regmap(dev, "common");
+	if (!regmap_top) {
+		dev_warn(dev, "No 'common' regmap, no interrupts\n");
+		return NULL;
+	}
+
+	ret = devm_regmap_add_irq_chip(dev, regmap_top, sec_pmic->irq, IRQF_ONESHOT, 0,
+				       &s2mpu08_irq_chip, &top);
+	if (ret) {
+		dev_warn(dev, "Failed to add %s IRQ chip (%d), no interrupts\n",
+			 s2mpu08_irq_chip.name, ret);
+		return NULL;
+	}
+
+	irq = regmap_irq_get_virq(top, S2MPU08_TOP_IRQ_PMIC);
+	ret = irq < 0 ? irq :
+	      devm_regmap_add_irq_chip_fwnode(dev, NULL, sec_pmic->regmap_pmic, irq,
+					      IRQF_ONESHOT | IRQF_SHARED, 0,
+					      &s2mpu08_irq_chip_pmic, &pmic);
+	if (ret) {
+		dev_warn(dev, "Failed to add %s IRQ chip (%d), no PMIC interrupts\n",
+			 s2mpu08_irq_chip_pmic.name, ret);
+		return NULL;
+	}
+
+	return pmic;
+}
+
 struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
 {
 	struct regmap_irq_chip_data *sec_irq_chip_data;
@@ -488,6 +589,8 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
 		break;
 	case S2DOS05:
 		return NULL;
+	case S2MPU08:
+		return sec_irq_init_s2mpu08(sec_pmic);
 	case S2MPA01:
 		sec_irq_chip = &s2mps14_irq_chip;
 		break;
@@ -512,6 +615,9 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
 	case S2MPU05:
 		sec_irq_chip = &s2mpu05_irq_chip;
 		break;
+	case S2MU004:
+		/* not supported yet */
+		return NULL;
 	case S2MU005:
 		sec_irq_chip = &s2mu005_irq_chip;
 		break;

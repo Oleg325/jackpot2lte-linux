@@ -25,6 +25,7 @@
 #include <linux/mfd/samsung/s2mps15.h>
 #include <linux/mfd/samsung/s2mpu02.h>
 #include <linux/mfd/samsung/s2mpu05.h>
+#include <linux/mfd/samsung/s2mpu08.h>
 
 enum {
 	S2MPG10_REGULATOR_OPS_STD,
@@ -273,6 +274,7 @@ static int s2mps11_regulator_enable(struct regulator_dev *rdev)
 			val = rdev->desc->enable_mask;
 		break;
 	case S2MPU05:
+	case S2MPU08:
 		val = rdev->desc->enable_mask;
 		break;
 	default:
@@ -2127,6 +2129,75 @@ static const struct regulator_desc s2mpu05_regulators[] = {
 	regulator_desc_s2mpu05_buck45(5),
 };
 
+#define regulator_desc_s2mpu08_ldo(num, reg, min, step) {	\
+	.name		= "ldo"#num,				\
+	.id		= S2MPU08_LDO##num,			\
+	.of_match	= of_match_ptr("ldo"#num),		\
+	.regulators_node = of_match_ptr("regulators"),		\
+	.ops		= &s2mpu02_ldo_ops,			\
+	.type		= REGULATOR_VOLTAGE,			\
+	.owner		= THIS_MODULE,				\
+	.min_uV		= S2MPU08_LDO_MIN##min,			\
+	.uV_step	= S2MPU08_LDO_STEP##step,		\
+	.n_voltages	= S2MPU08_LDO_N_VOLTAGES,		\
+	.vsel_reg	= reg,					\
+	.vsel_mask	= S2MPU08_LDO_VSEL_MASK,		\
+	.enable_reg	= reg,					\
+	.enable_mask	= S2MPU08_ENABLE_MASK,			\
+	.enable_time	= S2MPU08_ENABLE_TIME_LDO		\
+}
+
+#define regulator_desc_s2mpu08_ldon(num, min, step) \
+	regulator_desc_s2mpu08_ldo(num, S2MPU08_REG_LCTRL(num), min, step)
+
+#define regulator_desc_s2mpu08_buck(num, ctrl1, ctrl2, which, time) {	\
+	.name		= "buck"#num,				\
+	.id		= S2MPU08_BUCK##num,			\
+	.of_match	= of_match_ptr("buck"#num),		\
+	.regulators_node = of_match_ptr("regulators"),		\
+	.ops		= &s2mpu02_buck_ops,			\
+	.type		= REGULATOR_VOLTAGE,			\
+	.owner		= THIS_MODULE,				\
+	.min_uV		= S2MPU08_BUCK_MIN##which,		\
+	.uV_step	= S2MPU08_BUCK_STEP##which,		\
+	.n_voltages	= S2MPU08_BUCK_N_VOLTAGES,		\
+	.vsel_reg	= ctrl2,				\
+	.vsel_mask	= S2MPU08_BUCK_VSEL_MASK,		\
+	.enable_reg	= ctrl1,				\
+	.enable_mask	= S2MPU08_ENABLE_MASK,			\
+	.enable_time	= S2MPU08_ENABLE_TIME_BUCK##time	\
+}
+
+static const struct regulator_desc s2mpu08_regulators[] = {
+	regulator_desc_s2mpu08_ldo(1, S2MPU08_REG_L1CTRL, 1, 1),
+	regulator_desc_s2mpu08_ldo(2, S2MPU08_REG_L2CTRL1, 3, 2),
+	regulator_desc_s2mpu08_ldon(3, 1, 2),
+	regulator_desc_s2mpu08_ldon(4, 2, 1),
+	regulator_desc_s2mpu08_ldon(5, 1, 1),
+	regulator_desc_s2mpu08_ldon(6, 1, 1),
+	regulator_desc_s2mpu08_ldon(7, 1, 2),
+	regulator_desc_s2mpu08_ldon(8, 4, 2),
+	regulator_desc_s2mpu08_ldon(9, 4, 2),
+	regulator_desc_s2mpu08_ldon(10, 4, 2),
+	regulator_desc_s2mpu08_ldon(11, 4, 2),
+	regulator_desc_s2mpu08_ldon(12, 1, 1),
+	regulator_desc_s2mpu08_ldon(13, 1, 2),
+	regulator_desc_s2mpu08_ldon(14, 3, 2),
+	regulator_desc_s2mpu08_ldon(33, 1, 2),
+	regulator_desc_s2mpu08_ldon(34, 3, 2),
+	regulator_desc_s2mpu08_ldon(35, 3, 2),
+	regulator_desc_s2mpu08_ldon(36, 1, 2),
+	regulator_desc_s2mpu08_ldon(37, 3, 2),
+	regulator_desc_s2mpu08_buck(1, S2MPU08_REG_B1CTRL1, S2MPU08_REG_B1CTRL2, 1, 123),
+	regulator_desc_s2mpu08_buck(2, S2MPU08_REG_B2CTRL1, S2MPU08_REG_B2CTRL2, 1, 123),
+	regulator_desc_s2mpu08_buck(3, S2MPU08_REG_B3CTRL1, S2MPU08_REG_B3CTRL2, 1, 123),
+	regulator_desc_s2mpu08_buck(4, S2MPU08_REG_B4CTRL1, S2MPU08_REG_B4CTRL2, 1, 45678),
+	regulator_desc_s2mpu08_buck(5, S2MPU08_REG_B5CTRL1, S2MPU08_REG_B5CTRL2, 1, 45678),
+	regulator_desc_s2mpu08_buck(6, S2MPU08_REG_B6CTRL1, S2MPU08_REG_B6CTRL2, 1, 45678),
+	regulator_desc_s2mpu08_buck(7, S2MPU08_REG_B7CTRL1, S2MPU08_REG_B7CTRL2, 2, 45678),
+	regulator_desc_s2mpu08_buck(8, S2MPU08_REG_B8CTRL1, S2MPU08_REG_B8CTRL2, 2, 45678),
+};
+
 static int s2mps11_handle_ext_control(struct s2mps11_info *s2mps11,
 				      struct regulator_dev *rdev)
 {
@@ -2216,6 +2287,11 @@ static int s2mps11_pmic_probe(struct platform_device *pdev)
 		regulators = s2mpu05_regulators;
 		BUILD_BUG_ON(ARRAY_SIZE(s2mpu05_regulators) > S2MPS_REGULATOR_MAX);
 		break;
+	case S2MPU08:
+		rdev_num = ARRAY_SIZE(s2mpu08_regulators);
+		regulators = s2mpu08_regulators;
+		BUILD_BUG_ON(ARRAY_SIZE(s2mpu08_regulators) > S2MPS_REGULATOR_MAX);
+		break;
 	default:
 		return dev_err_probe(&pdev->dev, -ENODEV,
 				     "Unsupported device type %d\n",
@@ -2273,6 +2349,7 @@ static const struct platform_device_id s2mps11_pmic_id[] = {
 	{ .name = "s2mps15-regulator", .driver_data = S2MPS15X },
 	{ .name = "s2mpu02-regulator", .driver_data = S2MPU02 },
 	{ .name = "s2mpu05-regulator", .driver_data = S2MPU05 },
+	{ .name = "s2mpu08-regulator", .driver_data = S2MPU08 },
 	{ }
 };
 MODULE_DEVICE_TABLE(platform, s2mps11_pmic_id);

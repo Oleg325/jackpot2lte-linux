@@ -928,6 +928,13 @@ config CHARGER_S2M
 	  devices provide USB power supply information and also required
 	  for USB OTG role switching.
 
+config CHARGER_S2MU004
+	tristate "Samsung S2MU004 IF PMIC charger support"
+	depends on MFD_SEC_CORE
+	help
+	  Say Y to enable support for the Samsung S2MU004 charger/MUIC
+	  power supply block.
+
 config CHARGER_SGM41542
 	tristate "SGM41542 charger driver"
 	depends on I2C
