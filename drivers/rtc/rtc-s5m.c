@@ -19,6 +19,7 @@
 #include <linux/mfd/samsung/core.h>
 #include <linux/mfd/samsung/rtc.h>
 #include <linux/mfd/samsung/s2mps14.h>
+#include <linux/mfd/samsung/s2mpu08.h>
 
 /*
  * Maximum number of retries for checking changes in UDR field
@@ -253,6 +254,24 @@ static int s5m8767_wait_for_udr_update(struct s5m_rtc_info *info)
 	int ret, retry = UDR_READ_RETRY_CNT;
 	unsigned int data;
 
+	/*
+	 * The S2MPU08 takes longer than five reads over SPEEDY to move the
+	 * written registers into the RTC (its vendor driver waits 1 ms)
+	 */
+	if (info->device_type == S2MPU08) {
+		ret = regmap_read_poll_timeout(info->regmap,
+					       info->regs->udr_update, data,
+					       !(data & info->regs->autoclear_udr_mask),
+					       100, 5 * USEC_PER_MSEC);
+		/* As below: the update is not taken for failed */
+		if (ret == -ETIMEDOUT) {
+			dev_err(info->dev, "waiting for UDR update timed out\n");
+			ret = 0;
+		}
+
+		return ret;
+	}
+
 	do {
 		ret = regmap_read(info->regmap, info->regs->udr_update, &data);
 	} while (--retry && (data & info->regs->autoclear_udr_mask) && !ret);
@@ -366,6 +385,26 @@ static int s5m_rtc_read_time(struct device *dev, struct rtc_time *tm)
 				"Failed to prepare registers for time reading: %d\n",
 				ret);
 			return ret;
+		}
+
+		/*
+		 * The S2MPU08's time registers are a shadow copy refreshed by
+		 * the update bit; it self-clears after a few milliseconds.
+		 * Reading before that returns the previous snapshot.
+		 */
+		if (info->device_type == S2MPU08) {
+			unsigned int udr;
+
+			ret = regmap_read_poll_timeout(info->regmap,
+						       info->regs->udr_update, udr,
+						       !(udr & info->regs->read_time_udr_mask),
+						       100, 5 * USEC_PER_MSEC);
+			if (ret == -ETIMEDOUT) {
+				dev_err(dev, "waiting for RTC read update timed out\n");
+				ret = 0;
+			}
+			if (ret)
+				return ret;
 		}
 	}
 	ret = regmap_bulk_read(info->regmap, info->regs->time, data,
@@ -605,6 +644,24 @@ static int s5m_rtc_alarm_irq_enable(struct device *dev,
 static irqreturn_t s5m_rtc_alarm_irq(int irq, void *data)
 {
 	struct s5m_rtc_info *info = data;
+
+	/*
+	 * The S2MPU08 keeps RTCA0 pending while its alarm is enabled and the
+	 * alarm time has passed, so the level interrupt on gpa2-0 comes back
+	 * before the RTC core's workqueue disables the alarm. Mask RTCA0 at
+	 * the PMIC first, turn the alarm off, drop any pending latch and
+	 * unmask it again for the next alarm.
+	 */
+	if (info->device_type == S2MPU08) {
+		unsigned int val;
+
+		regmap_update_bits(info->s5m87xx->regmap_pmic,
+				   S2MPU08_REG_INT2M, BIT(2), BIT(2));
+		s5m_rtc_stop_alarm(info);
+		regmap_read(info->s5m87xx->regmap_pmic, S2MPU08_REG_INT2, &val);
+		regmap_update_bits(info->s5m87xx->regmap_pmic,
+				   S2MPU08_REG_INT2M, BIT(2), 0);
+	}
 
 	rtc_update_irq(info->rtc_dev, 1, RTC_IRQF | RTC_AF);
 
