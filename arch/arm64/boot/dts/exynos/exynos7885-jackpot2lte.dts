@@ -91,6 +91,166 @@
 		};
 	};
 
+	/*
+	 * 3500 mAh Li-ion from the downstream battery node. Charging stops
+	 * outside 0..50 C and is reduced outside 15..41 C; below 5 C the
+	 * vendor policy also stops charging until 10 C.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		charge-full-design-microamp-hours = <3500000>;
+		energy-full-design-microwatt-hours = <15225000>;
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4350000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-current-max-microamp = <2500000>;
+		charge-term-current-microamp = <350000>;
+		operating-range-celsius = <0 50>;
+		alert-celsius = <15 41>;
+	};
+
+	/*
+	 * Battery NTC on ADC channel 1, also the fuel gauge's temperature
+	 * through its thermal zone (looked up by name, no probe dependency).
+	 */
+	battery_ntc: thermal-sensor-battery {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&adc 1>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <(-20000) 3676
+					    (-15000) 3559
+					    (-10000) 3440
+					    (-7000) 3371
+					    (-5000) 3284
+					    (-3000) 3229
+					    (-1000) 3176
+					    0 3154
+					    1000 3102
+					    3000 3012
+					    5000 2959
+					    8000 2831
+					    10000 2755
+					    15000 2536
+					    20000 2301
+					    25000 2057
+					    30000 1824
+					    35000 1612
+					    40000 1400
+					    45000 1217
+					    47000 1157
+					    49000 1091
+					    51000 1035
+					    53000 967
+					    55000 908
+					    57000 852
+					    58000 827
+					    60000 743
+					    62000 726
+					    65000 686
+					    75000 470
+					    80000 431
+					    90000 319>;
+	};
+
+	/* NTC next to the SoC on ADC channel 0 */
+	ap_ntc: thermal-sensor-ap {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&adc 0>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <(-20000) 3523
+					    (-15000) 3412
+					    (-10000) 3296
+					    (-7000) 3205
+					    (-5000) 3120
+					    (-3000) 3076
+					    (-1000) 3018
+					    0 2992
+					    1000 2959
+					    3000 2894
+					    5000 2828
+					    8000 2717
+					    10000 2638
+					    15000 2396
+					    20000 2210
+					    25000 1976
+					    30000 1755
+					    35000 1552
+					    40000 1345
+					    45000 1178
+					    47000 1115
+					    49000 1040
+					    51000 993
+					    53000 926
+					    55000 859
+					    57000 799
+					    58000 779
+					    60000 688
+					    62000 673
+					    65000 642
+					    75000 423
+					    80000 391
+					    90000 280>;
+	};
+
+	/* NTC near the Wi-Fi part on ADC channel 6 */
+	wf_ntc: thermal-sensor-wf {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&adc 6>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <(-20000) 3523
+					    (-15000) 3412
+					    (-10000) 3296
+					    (-7000) 3205
+					    (-5000) 3120
+					    (-3000) 3076
+					    (-1000) 3018
+					    0 2992
+					    1000 2959
+					    3000 2894
+					    5000 2828
+					    8000 2717
+					    10000 2638
+					    15000 2396
+					    20000 2210
+					    25000 1976
+					    30000 1755
+					    35000 1552
+					    40000 1345
+					    45000 1178
+					    47000 1115
+					    49000 1040
+					    51000 993
+					    53000 926
+					    55000 859
+					    57000 799
+					    58000 779
+					    60000 688
+					    62000 673
+					    65000 642
+					    75000 423
+					    80000 391
+					    90000 280>;
+	};
+
+	/* Read on demand; the charger applies the battery temperature policy. */
+	thermal-zones {
+		battery_zone: battery-thermal {
+			thermal-sensors = <&battery_ntc>;
+		};
+
+		ap-thermal {
+			thermal-sensors = <&ap_ntc>;
+		};
+
+		wf-thermal {
+			thermal-sensors = <&wf_ntc>;
+		};
+	};
+
 	/* Maxwell WLBT (Wi-Fi/BT) core */
 	wlbt@120c0000 {
 		compatible = "samsung,scsc_wifibt";
@@ -250,6 +410,10 @@
 	};
 };
 
+&adc {
+	status = "okay";
+};
+
 &i2c_0 {
 	status = "okay";
 
@@ -257,6 +421,8 @@
 	fuel-gauge@3b {
 		compatible = "samsung,s2mu004-fuel-gauge";
 		reg = <0x3b>;
+		monitored-battery = <&battery>;
+		samsung,battery-thermal-zone = <&battery_zone>;
 	};
 };
 
@@ -267,6 +433,7 @@
 	pmic@3d {
 		compatible = "samsung,s2mu004-pmic";
 		reg = <0x3d>;
+		monitored-battery = <&battery>;
 
 		rgb {
 			compatible = "samsung,s2mu004-rgb";

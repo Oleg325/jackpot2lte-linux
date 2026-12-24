@@ -52,6 +52,18 @@
 #define S2MU004_REG_LED1_RAMP		0x3e
 #define S2MU004_REG_LED1_DUR		0x3f
 
+/* RGB LED control */
+#define S2MU004_LED_EN_MASK(ch)		(3 << (((3) - (ch)) * 2))
+#define S2MU004_LED_EN_DISABLE(ch)	(0 << (((3) - (ch)) * 2))
+#define S2MU004_LED_EN_ON(ch)		(1 << (((3) - (ch)) * 2))
+#define S2MU004_LED_EN_BLINK(ch)	(2 << (((3) - (ch)) * 2))
+#define S2MU004_LED_RAMP(ch)		(S2MU004_REG_LED1_RAMP + (ch) * 2)
+#define S2MU004_LED_DUR(ch)		(S2MU004_REG_LED1_DUR + (ch) * 2)
+#define S2MU004_LED_RAMP_UP(v)		((v) << 4)
+#define S2MU004_LED_RAMP_DN(v)		((v) << 0)
+#define S2MU004_LED_STAY_HI(v)		((v) << 4)
+#define S2MU004_LED_STAY_LO(v)		((v) << 0)
+
 /* MUIC */
 #define S2MU004_REG_MUIC_ADC		0x61
 #define S2MU004_REG_MUIC_DEV1		0x62
@@ -69,11 +81,25 @@
 
 /* SC_STATUS0 */
 #define S2MU004_CHGIN_STATUS_MASK	GENMASK(7, 5)
+#define S2MU004_CHGIN_STATUS_GOOD	3
+#define S2MU004_CHGIN_STATUS_OVP		2
+#define S2MU004_CHGIN_STATUS_GOOD_B	5
 
 /* SC_STATUS1 */
 #define S2MU004_STATUS1_DONE		BIT(0)
 #define S2MU004_STATUS1_TOPOFF		BIT(1)
+#define S2MU004_FAULT_STATUS_MASK	GENMASK(6, 3)
+#define S2MU004_FAULT_PRE_CHARGE	1
+#define S2MU004_FAULT_FAST_CHARGE	2
+#define S2MU004_FAULT_WD_SUSPEND	3
+#define S2MU004_FAULT_WD_RESET		4
+#define S2MU004_FAULT_TSD		5
+#define S2MU004_FAULT_TFB		6
 #define S2MU004_STATUS1_SELF_DISCHG	BIT(7)
+
+/* SC_STATUS3 */
+#define S2MU004_STATUS3_BAT_DET		BIT(0)
+#define S2MU004_STATUS3_BAT_STATUS_MASK	GENMASK(2, 1)
 
 /* SC_CTRL0 */
 #define S2MU004_CTRL0_EN_CHG		BIT(7)

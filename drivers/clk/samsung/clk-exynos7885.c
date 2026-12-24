@@ -17,7 +17,7 @@
 
 /* NOTE: Must be equal to the last clock ID increased by one */
 #define CLKS_NR_TOP			(CLK_MOUT_SHARED1_PLL + 1)
-#define CLKS_NR_CORE			(CLK_GOUT_TREX_P_CORE_PCLK_P_CORE + 1)
+#define CLKS_NR_CORE			(CLK_GOUT_ADC_PCLK_S1 + 1)
 #define CLKS_NR_PERI			(CLK_GOUT_WDT1_PCLK + 1)
 #define CLKS_NR_FSYS			(CLK_FSYS_USB30DRD_REF_CLK + 1)
 
@@ -599,6 +599,8 @@ CLK_OF_DECLARE(exynos7885_cmu_peri, "samsung,exynos7885-cmu-peri",
 #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE	0x216c
 #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK		0x2170
 #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE	0x2174
+#define CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S0		0x2178
+#define CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S1		0x217c
 
 static const unsigned long core_clk_regs[] __initconst = {
 	PLL_CON0_MUX_CLKCMU_CORE_BUS_USER,
@@ -615,6 +617,8 @@ static const unsigned long core_clk_regs[] __initconst = {
 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE,
 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK,
 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE,
+	CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S0,
+	CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S1,
 };
 
 /* List of parent clocks for Muxes in CMU_CORE */
@@ -667,6 +671,11 @@ static const struct samsung_gate_clock core_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_TREX_P_CORE_PCLK_P_CORE, "gout_trex_p_core_pclk_p_core",
 	     "dout_core_busp", CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE, 21,
 	     CLK_IS_CRITICAL, 0),
+	/* general purpose ADC (thermistors), two APB ports */
+	GATE(CLK_GOUT_ADC_PCLK_S0, "gout_adc_pclk_s0", "dout_core_busp",
+	     CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S0, 21, 0, 0),
+	GATE(CLK_GOUT_ADC_PCLK_S1, "gout_adc_pclk_s1", "dout_core_busp",
+	     CLK_CON_GAT_GOUT_CORE_ADC_PCLK_S1, 21, 0, 0),
 };
 
 static const struct samsung_cmu_info core_cmu_info __initconst = {

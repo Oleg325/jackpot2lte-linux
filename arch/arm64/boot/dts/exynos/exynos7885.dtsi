@@ -100,6 +100,7 @@
 			#cooling-cells = <2>;
 			reg = <0x100>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep_boot>;
 		};
 
 		cpu1: cpu@101 {
@@ -112,6 +113,7 @@
 			#cooling-cells = <2>;
 			reg = <0x101>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep_boot>;
 		};
 
 		cpu2: cpu@102 {
@@ -124,6 +126,7 @@
 			#cooling-cells = <2>;
 			reg = <0x102>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep_boot>;
 		};
 
 		cpu3: cpu@103 {
@@ -136,6 +139,7 @@
 			#cooling-cells = <2>;
 			reg = <0x103>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep_boot>;
 		};
 
 		cpu4: cpu@200 {
@@ -148,6 +152,7 @@
 			#cooling-cells = <2>;
 			reg = <0x200>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep>;
 		};
 
 		cpu5: cpu@201 {
@@ -160,6 +165,7 @@
 			#cooling-cells = <2>;
 			reg = <0x201>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep>;
 		};
 
 		cpu6: cpu@0 {
@@ -172,6 +178,7 @@
 			#cooling-cells = <2>;
 			reg = <0x0>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep>;
 		};
 
 		cpu7: cpu@1 {
@@ -184,6 +191,35 @@
 			#cooling-cells = <2>;
 			reg = <0x1>;
 			enable-method = "psci";
+			cpu-idle-states = <&cpu_sleep>;
+		};
+
+		/*
+		 * Core power down (downstream "c2"): PSCI CPU_SUSPEND with the
+		 * PMU local power request cleared by exynos7885-pmu. The tick
+		 * runs on the MCT local timers, which keep counting. Values
+		 * from the vendor device tree.
+		 */
+		idle-states {
+			entry-method = "psci";
+
+			cpu_sleep_boot: cpu-sleep-boot {
+				compatible = "arm,idle-state";
+				idle-state-name = "c2";
+				arm,psci-suspend-param = <0x10000>;
+				entry-latency-us = <35>;
+				exit-latency-us = <90>;
+				min-residency-us = <750>;
+			};
+
+			cpu_sleep: cpu-sleep {
+				compatible = "arm,idle-state";
+				idle-state-name = "c2";
+				arm,psci-suspend-param = <0x10000>;
+				entry-latency-us = <30>;
+				exit-latency-us = <75>;
+				min-residency-us = <3000>;
+			};
 		};
 	};
 
@@ -420,6 +456,27 @@
 			#thermal-sensor-cells = <1>;
 		};
 
+		watchdog@10060000 {
+			compatible = "samsung,exynos7885-wdt";
+			reg = <0x10060000 0x100>;
+			interrupts = <GIC_SPI 233 IRQ_TYPE_LEVEL_HIGH>;
+			/* downstream: GATE_WDT_CLUSTER1 (CMU_PERI 0x20b8) */
+			clocks = <&cmu_peri CLK_GOUT_WDT1_PCLK>, <&oscclk>;
+			clock-names = "watchdog", "watchdog_src";
+			timeout-sec = <30>;
+			samsung,syscon-phandle = <&pmu_system_controller>;
+		};
+
+		adc: adc@120a0000 {
+			compatible = "samsung,exynos7885-adc";
+			reg = <0x120a0000 0x100>;
+			interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_core CLK_GOUT_ADC_PCLK_S0>;
+			clock-names = "adc";
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		gic: interrupt-controller@12301000 {
 			compatible = "arm,gic-400";
 			#interrupt-cells = <3>;
@@ -430,6 +487,33 @@
 			      <0x12304000 0x2000>,
 			      <0x12306000 0x2000>;
 			interrupts = <GIC_PPI 9 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_HIGH)>;
+		};
+
+		/*
+		 * Multi-core timer in the always-on domain. Its per-CPU local
+		 * timers drive the tick (as on the vendor kernel): unlike the
+		 * arch timer they keep running while a core is powered down
+		 * in cpuidle, and their interrupts wake the core.
+		 */
+		timer@10040000 {
+			compatible = "samsung,exynos7885-mct",
+				     "samsung,exynos4210-mct";
+			reg = <0x10040000 0x800>;
+			interrupts = <GIC_SPI 234 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 235 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 236 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 237 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 238 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 242 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 243 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 244 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 245 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&oscclk>, <&cmu_peri CLK_GOUT_MCT_PCLK>;
+			clock-names = "fin_pll", "mct";
+			samsung,local-timers-tick;
 		};
 
 		cmu_peri: clock-controller@10010000 {

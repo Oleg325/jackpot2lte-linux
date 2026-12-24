@@ -92,7 +92,15 @@ struct net_device *slsi_add_ virtual_intf(struct wiphy        *wiphy,
 		SLSI_ERR(sdev, "MHS is active. cannot add new interface\n");
 		return ERR_PTR(-EOPNOTSUPP);
 	}
+	/*
+	 * slsi_dynamic_interface_create() calls register_netdevice(), which
+	 * triggers cfg80211_netdev_notifier_call() and that takes the wiphy
+	 * mutex itself.  cfg80211 calls this op with the wiphy mutex held, so
+	 * drop it around registration to avoid a self-deadlock.
+	 */
+	wiphy_unlock(wiphy);
 	dev = slsi_dynamic_interface_create(wiphy, name, type, params);
+	wiphy_lock(wiphy);
 	if (!dev)
 		goto exit_with_error;
 	ndev_vif = netdev_priv(dev);
@@ -124,7 +132,15 @@ int slsi_del_virtual_intf(struct wiphy *wiphy, struct net_device *dev)
 	SLSI_NET_DBG1(dev, SLSI_CFG80211, "Dev name:%s\n", dev->name);
 
 	slsi_stop_net_dev(sdev, dev);
+	/*
+	 * unregister_netdevice() triggers cfg80211_netdev_notifier_call(),
+	 * which takes the wiphy mutex that cfg80211 already holds around this
+	 * op.  Release it while unregistering (same pattern as
+	 * nl80211_del_interface()).
+	 */
+	wiphy_unlock(wiphy);
 	slsi_netif_remove_rtlnl_locked(sdev, dev);
+	wiphy_lock(wiphy);
 	SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
 	if (dev == sdev->netdev_ap)
 		rcu_assign_pointer(sdev->netdev_ap, NULL);

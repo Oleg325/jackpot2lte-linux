@@ -46,6 +46,9 @@
 #define ADC_V2_INT_ST(x)	((x) + 0x14)
 #define ADC_V2_VER(x)		((x) + 0x20)
 
+/* Exynos7885 ADC: the result moved to 0x08 (bit 31 is a valid flag) */
+#define ADC_7885_DAT(x)		((x) + 0x08)
+
 /* Bit definitions for ADC_V1 */
 #define ADC_V1_CON_RES		(1u << 16)
 #define ADC_V1_CON_PRSCEN	(1u << 14)
@@ -70,6 +73,7 @@
 
 /* Bit definitions for ADC_V2 */
 #define ADC_V2_CON1_SOFT_RESET	(1u << 2)
+#define ADC_V2_CON1_SOFT_NON_RESET	(1u << 1)
 
 #define ADC_V2_CON2_OSEL	(1u << 10)
 #define ADC_V2_CON2_ESEL	(1u << 9)
@@ -78,6 +82,7 @@
 #define ADC_V2_CON2_ACH_SEL(x)	(((x) & 0xF) << 0)
 #define ADC_V2_CON2_ACH_MASK	0xF
 
+#define MAX_ADC_7885_CHANNELS		12
 #define MAX_ADC_V2_CHANNELS		10
 #define MAX_ADC_V1_CHANNELS		8
 #define MAX_EXYNOS3250_ADC_CHANNELS	2
@@ -128,11 +133,15 @@ struct exynos_adc_data {
 	bool needs_adc_phy;
 	int phy_offset;
 	u32 mask;
+	/* channels without a scale; the default is exynos_adc_iio_channels */
+	const struct iio_chan_spec *channels;
 
 	void (*init_hw)(struct exynos_adc *info);
 	void (*exit_hw)(struct exynos_adc *info);
 	void (*clear_irq)(struct exynos_adc *info);
 	void (*start_conv)(struct exynos_adc *info, unsigned long addr);
+	/* the default reads ADC_V1_DATX */
+	u32 (*read_data)(struct exynos_adc *info);
 };
 
 static void exynos_adc_unprepare_clk(struct exynos_adc *info)
@@ -397,6 +406,71 @@ static const struct exynos_adc_data exynos7_adc_data = {
 	.start_conv	= exynos_adc_v2_start_conv,
 };
 
+static void exynos_adc_exynos7885_init_hw(struct exynos_adc *info)
+{
+	/* pulse the soft reset: the block stays in reset until it is released */
+	writel(ADC_V2_CON1_SOFT_RESET, ADC_V2_CON1(info->regs));
+	writel(ADC_V2_CON1_SOFT_NON_RESET, ADC_V2_CON1(info->regs));
+
+	/* longer conversion time, single channel, 12 bit */
+	writel(ADC_V2_CON2_C_TIME(6), ADC_V2_CON2(info->regs));
+
+	writel(1, ADC_V2_INT_EN(info->regs));
+}
+
+static void exynos_adc_exynos7885_exit_hw(struct exynos_adc *info)
+{
+	writel(0, ADC_V2_INT_EN(info->regs));
+	exynos_adc_v2_exit_hw(info);
+}
+
+static u32 exynos_adc_exynos7885_read_data(struct exynos_adc *info)
+{
+	return readl(ADC_7885_DAT(info->regs));
+}
+
+/*
+ * The thermistor dividers of the Exynos7885 boards are described as tables
+ * of raw codes, and the reference of the converter is not a regulator that
+ * the kernel controls: the channels report raw values only, so a consumer
+ * reading the processed value gets the raw code.
+ */
+#define ADC_RAW_CHANNEL(_index, _id) {			\
+	.type = IIO_VOLTAGE,				\
+	.indexed = 1,					\
+	.channel = _index,				\
+	.address = _index,				\
+	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),	\
+	.datasheet_name = _id,				\
+}
+
+static const struct iio_chan_spec exynos7885_adc_iio_channels[] = {
+	ADC_RAW_CHANNEL(0, "adc0"),
+	ADC_RAW_CHANNEL(1, "adc1"),
+	ADC_RAW_CHANNEL(2, "adc2"),
+	ADC_RAW_CHANNEL(3, "adc3"),
+	ADC_RAW_CHANNEL(4, "adc4"),
+	ADC_RAW_CHANNEL(5, "adc5"),
+	ADC_RAW_CHANNEL(6, "adc6"),
+	ADC_RAW_CHANNEL(7, "adc7"),
+	ADC_RAW_CHANNEL(8, "adc8"),
+	ADC_RAW_CHANNEL(9, "adc9"),
+	ADC_RAW_CHANNEL(10, "adc10"),
+	ADC_RAW_CHANNEL(11, "adc11"),
+};
+
+static const struct exynos_adc_data exynos7885_adc_data = {
+	.num_channels	= MAX_ADC_7885_CHANNELS,
+	.mask		= ADC_DATX_MASK, /* 12 bit ADC resolution */
+	.channels	= exynos7885_adc_iio_channels,
+
+	.init_hw	= exynos_adc_exynos7885_init_hw,
+	.exit_hw	= exynos_adc_exynos7885_exit_hw,
+	.clear_irq	= exynos_adc_v2_clear_irq,
+	.start_conv	= exynos_adc_v2_start_conv,
+	.read_data	= exynos_adc_exynos7885_read_data,
+};
+
 static const struct of_device_id exynos_adc_match[] = {
 	{
 		.compatible = "samsung,s3c6410-adc",
@@ -419,6 +493,9 @@ static const struct of_device_id exynos_adc_match[] = {
 	}, {
 		.compatible = "samsung,exynos7-adc",
 		.data = &exynos7_adc_data,
+	}, {
+		.compatible = "samsung,exynos7885-adc",
+		.data = &exynos7885_adc_data,
 	},
 	{ }
 };
@@ -487,7 +564,10 @@ static irqreturn_t exynos_adc_isr(int irq, void *dev_id)
 	u32 mask = info->data->mask;
 
 	/* Read value */
-	info->value = readl(ADC_V1_DATX(info->regs)) & mask;
+	if (info->data->read_data)
+		info->value = info->data->read_data(info) & mask;
+	else
+		info->value = readl(ADC_V1_DATX(info->regs)) & mask;
 
 	/* clear irq */
 	if (info->data->clear_irq)
@@ -611,7 +691,7 @@ static int exynos_adc_probe(struct platform_device *pdev)
 	indio_dev->name = dev_name(dev);
 	indio_dev->info = &exynos_adc_iio_info;
 	indio_dev->modes = INDIO_DIRECT_MODE;
-	indio_dev->channels = exynos_adc_iio_channels;
+	indio_dev->channels = info->data->channels ?: exynos_adc_iio_channels;
 	indio_dev->num_channels = info->data->num_channels;
 
 	mutex_init(&info->lock);
