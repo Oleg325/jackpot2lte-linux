@@ -499,8 +499,14 @@ static void s2mu004_poll_work(struct work_struct *work)
 		if (!vbus || float_mv != priv->float_mv)
 			s2mu004_set_float(priv, float_mv);
 
-		/* The policy decides the charger mode: charge or buck-only. */
-		if (allowed != priv->mode_charging)
+		/*
+		 * The policy decides the charger mode: charge or buck-only.
+		 * Re-assert BUCK on every poll while charging is disallowed:
+		 * the PMIC can enter CHG mode on VBUS attach even when the
+		 * driver previously selected BUCK, and the cached
+		 * mode_charging flag would otherwise hide that.
+		 */
+		if (allowed != priv->mode_charging || (vbus && !allowed))
 			s2mu004_set_charging(priv, allowed);
 
 		priv->vbus = vbus;
